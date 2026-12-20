@@ -206,6 +206,7 @@ def complete_step(
         "done",
         EventType.STEP_FINISHED,
         {
+            "kind": step.kind,
             "outcome": outcome,
             "output": result.output[:2000],
             "output_size": len(result.output),

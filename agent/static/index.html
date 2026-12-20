@@ -1,1 +1,451 @@
-<!DOCTYPE html><title>Агент</title>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Агент</title>
+<link rel="manifest" href="/manifest.json">
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+    --accent: #2f6fde; --mine: #dfe9fb; --warn-bg: #fff4d6; --warn-line: #e0b84a;
+    --gray: #9a9a93; --blue: #2f6fde; --violet: #7a4fd6; --green: #2e9a5b; --teal: #1f8f8f;
+    --amber: #c98a10; --red: #d24a3c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --card: #1e1e1c; --text: #ececea; --muted: #9b9b95; --line: #33332f;
+      --accent: #6c9cf0; --mine: #243553; --warn-bg: #3a3018; --warn-line: #a7852e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center;
+           padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { flex: 1; font-size: 17px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { padding: 12px; padding-bottom: 96px; max-width: 760px; margin: 0 auto; }
+  button { font: inherit; min-height: 40px; padding: 6px 14px; border-radius: 10px;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  input, textarea { font: inherit; width: 100%; padding: 10px; border-radius: 10px;
+                    border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  textarea { min-height: 90px; }
+  .list-item { display: block; padding: 14px; margin-bottom: 8px; background: var(--card);
+               border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  .toggle { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .toggle button { border: 0; border-radius: 0; min-height: 34px; }
+  .toggle button.on { background: var(--accent); color: #fff; }
+  .msg { max-width: 85%; padding: 10px 12px; border-radius: 14px; margin: 6px 0; white-space: pre-wrap;
+         background: var(--card); border: 1px solid var(--line); }
+  .msg.user { margin-left: auto; background: var(--mine); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+  .card.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+  .step { padding: 6px 0; border-top: 1px solid var(--line); }
+  .step:first-child { border-top: 0; }
+  .step .title { font-weight: 600; }
+  .badge { font-size: 12px; padding: 1px 7px; border-radius: 8px; border: 1px solid var(--line); margin-right: 6px; }
+  .composer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px;
+              background: var(--card); border-top: 1px solid var(--line); }
+  .composer textarea { min-height: 44px; height: 44px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+  .chips button { min-height: 32px; padding: 2px 10px; border-radius: 16px; white-space: nowrap; }
+  .chips button.on { background: var(--accent); color: #fff; }
+  .group-title { margin: 14px 0 4px; font-weight: 600; }
+  details.event { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--gray);
+                  border-radius: 8px; margin: 4px 0; }
+  details.event summary { padding: 8px 10px; list-style: none; font-size: 14px; }
+  details.event .body { padding: 0 10px 10px; }
+  pre { white-space: pre-wrap; word-break: break-word; font: 13px/1.35 ui-monospace, monospace;
+        background: var(--bg); padding: 8px; border-radius: 8px; margin: 6px 0; }
+  .sign { font-weight: 700; margin-right: 6px; }
+  .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 6px 0; }
+  .bar span { display: block; height: 100%; }
+  .error { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <button id="back" hidden>←</button>
+  <h1 id="title">Агент</h1>
+  <div id="header-extra"></div>
+</header>
+<main id="view"></main>
+<script>
+"use strict";
+const state = { eventTypes: {}, stream: null, chat: null, mode: "chat", filter: "all", search: "",
+                debugTask: null, events: [], refreshTimer: null, lastSeen: {} };
+const COLORS = ["var(--blue)", "var(--violet)", "var(--green)", "var(--teal)", "var(--amber)", "var(--gray)"];
+const STATUS_TEXT = { pending: "в очереди", running: "идёт", done: "готово", failed: "ошибка",
+                      skipped: "пропущен", queued: "в очереди", planning: "планирует",
+                      waiting_user: "ждёт вас", paused: "пауза", cancelled: "отменена" };
+
+// ---------- помощники ----------
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "onclick" || key === "oninput" || key === "ontoggle") node[key] = value;
+    else if (key === "text") node.textContent = value;
+    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value);
+  }
+  for (const child of [].concat(children)) {
+    if (child !== null && child !== undefined) node.append(child);
+  }
+  return node;
+}
+
+async function api(method, path, body) {
+  const options = { method, headers: {}, credentials: "same-origin" };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const payload = await response.json();
+  if (!payload.ok) {
+    if (payload.error.code === "unauthorized") { location.hash = "#/login"; }
+    throw new Error(payload.error.message);
+  }
+  return payload.data;
+}
+
+function setHeader(title, backHash, extra) {
+  document.getElementById("title").textContent = title;
+  const back = document.getElementById("back");
+  back.hidden = !backHash;
+  back.onclick = () => { location.hash = backHash; };
+  const holder = document.getElementById("header-extra");
+  holder.replaceChildren(...(extra ? [extra] : []));
+}
+
+function show(...nodes) {
+  document.getElementById("view").replaceChildren(...nodes);
+}
+
+function showError(error) {
+  show(el("p", { class: "error", text: String(error.message || error) }));
+}
+
+function closeStream() {
+  if (state.stream) { state.stream.close(); state.stream = null; }
+}
+
+function copyButton(getText) {
+  return el("button", { text: "копировать", onclick: (event) => {
+    event.preventDefault();
+    navigator.clipboard.writeText(getText());
+  } });
+}
+
+// ---------- вход ----------
+function renderLogin() {
+  setHeader("Вход", null);
+  const input = el("input", { type: "password", placeholder: "токен доступа", autocomplete: "off" });
+  const message = el("p", { class: "error" });
+  const submit = el("button", { class: "primary", text: "Войти", onclick: async () => {
+    try {
+      await api("POST", "/login", { token: input.value.trim() });
+      location.hash = "#/";
+    } catch (error) { message.textContent = error.message; }
+  } });
+  show(el("p", { class: "muted", text: "Токен печатает install.sh или команда python -m agent token create." }),
+       input, el("div", { class: "row" }, submit), message);
+}
+
+// ---------- проекты ----------
+async function renderProjects() {
+  setHeader("Проекты", null);
+  const projects = await api("GET", "/projects");
+  const name = el("input", { placeholder: "название нового проекта" });
+  const create = el("button", { class: "primary", text: "Создать", onclick: async () => {
+    if (!name.value.trim()) return;
+    const project = await api("POST", "/projects", { name: name.value.trim() });
+    location.hash = `#/projects/${project.id}`;
+  } });
+  show(...projects.map((project) => el("a", { class: "list-item", href: `#/projects/${project.id}` }, [
+         el("div", { text: project.name }),
+         el("div", { class: "muted", text: project.instructions.slice(0, 80) || "без инструкций" })])),
+       el("div", { class: "row" }, [name, create]));
+}
+
+async function renderProject(projectId) {
+  const { project, chats } = await api("GET", `/projects/${projectId}`);
+  setHeader(project.name, "#/");
+  const newChat = el("button", { class: "primary", text: "Новый чат", onclick: async () => {
+    const chat = await api("POST", `/projects/${projectId}/chats`, { title: "" });
+    location.hash = `#/chats/${chat.id}`;
+  } });
+  const instructions = el("textarea", {}, project.instructions);
+  instructions.value = project.instructions;
+  const notes = el("textarea", {});
+  notes.value = project.notes;
+  const saved = el("span", { class: "muted" });
+  const save = el("button", { text: "Сохранить", onclick: async () => {
+    await api("PATCH", `/projects/${projectId}`, { instructions: instructions.value, notes: notes.value });
+    saved.textContent = "сохранено";
+  } });
+  const archive = el("button", { text: "В архив", onclick: async () => {
+    await api("DELETE", `/projects/${projectId}?cancel=true`);
+    location.hash = "#/";
+  } });
+  const chatItems = chats.map((chat) => el("a", { class: "list-item", href: `#/chats/${chat.id}` }, [
+    el("div", { text: chat.title }),
+    el("div", { class: "muted", text: chat.last_task_status ? STATUS_TEXT[chat.last_task_status] || chat.last_task_status : "нет задач" })]));
+  const settings = el("details", { class: "card" }, [
+    el("summary", { text: "Настройки проекта" }),
+    el("p", { class: "muted", text: "Инструкции для агента" }), instructions,
+    el("p", { class: "muted", text: "Заметки проекта (память между чатами)" }), notes,
+    el("div", { class: "row" }, [save, saved, archive])]);
+  show(el("div", { class: "row" }, newChat), ...chatItems, settings);
+}
+
+// ---------- чат ----------
+async function renderChat(chatId) {
+  const data = await api("GET", `/chats/${chatId}`);
+  state.chat = data;
+  const toggle = el("div", { class: "toggle" }, ["chat", "debug"].map((mode) =>
+    el("button", { class: state.mode === mode ? "on" : "", text: mode === "chat" ? "Чат" : "Отладка",
+                   onclick: () => { state.mode = mode; renderChat(chatId); } })));
+  setHeader(data.chat.title, `#/projects/${data.chat.project_id}`, toggle);
+  const latest = data.tasks[0] || null;
+  if (state.mode === "debug") {
+    await renderDebug(state.debugTask || (latest && latest.id));
+  } else {
+    await renderChatMode(chatId, data, latest);
+  }
+  const active = latest && !["done", "failed", "cancelled"].includes(latest.status);
+  if (active) openStream(latest.id, chatId);
+}
+
+async function renderChatMode(chatId, data, latest) {
+  const nodes = data.messages.map((message) => el("div", { class: `msg ${message.role}`, text: message.text }));
+  if (latest && !["done", "failed", "cancelled"].includes(latest.status)) {
+    const view = await api("GET", `/tasks/${latest.id}`);
+    nodes.push(progressCard(view));
+    if (view.task.status === "waiting_user") nodes.push(pendingCard(view.task));
+  }
+  const input = el("textarea", { placeholder: "Сообщение" });
+  const send = el("button", { class: "primary", text: "➤", onclick: async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    try {
+      if (latest && latest.status === "waiting_user" && latest.pending.kind === "question") {
+        await api("POST", `/tasks/${latest.id}/reply`, { text });
+      } else {
+        await api("POST", `/chats/${chatId}/messages`, { text });
+      }
+      input.value = "";
+      renderChat(chatId);
+    } catch (error) { alertLine(error); }
+  } });
+  show(...nodes, el("div", { class: "composer" }, [input, send]));
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function alertLine(error) {
+  document.getElementById("view").prepend(el("p", { class: "error", text: error.message }));
+}
+
+function progressCard(view) {
+  const task = view.task;
+  const steps = view.steps.filter((step) => step.status !== "skipped");
+  const controls = el("div", { class: "row" }, [
+    el("span", { class: "muted", text: STATUS_TEXT[task.status] || task.status }),
+    el("button", { text: "пауза", onclick: () => api("POST", `/tasks/${task.id}/pause`) }),
+    el("button", { text: "отменить", onclick: () => api("POST", `/tasks/${task.id}/cancel`) })]);
+  return el("div", { class: "card" }, [controls, ...steps.map((step) => el("div", {
+    class: "step", onclick: () => { state.mode = "debug"; state.debugTask = task.id; renderChat(state.chat.chat.id); } }, [
+    el("div", {}, [el("span", { class: "badge", text: STATUS_TEXT[step.status] || step.status }),
+                   el("span", { class: "title", text: `${step.n}. ${step.title}` })]),
+    el("div", { class: "muted", text: step.status === "done" ? step.outcome : (step.error || step.description) })]))]);
+}
+
+function pendingCard(task) {
+  const pending = task.pending;
+  const reply = (approve) => api("POST", `/tasks/${task.id}/reply`, { approve }).then(() => renderChat(state.chat.chat.id));
+  const buttons = pending.kind === "question"
+    ? [el("span", { class: "muted", text: "Ответьте в поле ввода внизу" })]
+    : [el("button", { class: "primary", text: "Разрешить", onclick: () => reply(true) }),
+       el("button", { text: "Отклонить", onclick: () => reply(false) })];
+  return el("div", { class: "card warn" }, [el("div", { text: pending.text }), el("div", { class: "row" }, buttons)]);
+}
+
+// ---------- отладка ----------
+async function renderDebug(taskId) {
+  if (!taskId) { show(el("p", { class: "muted", text: "В этом чате ещё нет задач." })); return; }
+  state.debugTask = taskId;
+  if (!Object.keys(state.eventTypes).length) state.eventTypes = await api("GET", "/meta/event-types");
+  const [view, events] = await Promise.all([api("GET", `/tasks/${taskId}`), api("GET", `/tasks/${taskId}/events`)]);
+  state.events = events;
+  if (events.length) state.lastSeen[taskId] = Math.max(state.lastSeen[taskId] || 0, events[events.length - 1].id);
+  state.steps = Object.fromEntries(view.steps.map((step) => [step.id, step]));
+  const taskPicker = el("div", { class: "chips" }, state.chat.tasks.map((task) =>
+    el("button", { class: task.id === taskId ? "on" : "", text: `задача ${task.id}`,
+                   onclick: () => renderDebug(task.id) })));
+  const chips = el("div", { class: "chips" }, [["all", "Все"], ["llm", "LLM"], ["tools", "Инструменты"],
+    ["state", "Состояние"], ["errors", "Ошибки"]].map(([key, label]) =>
+    el("button", { class: state.filter === key ? "on" : "", text: label,
+                   onclick: () => { state.filter = key; renderDebug(taskId); } })));
+  const search = el("input", { placeholder: "поиск по тексту", value: state.search,
+    oninput: (event) => { state.search = event.target.value; drawFeed(); } });
+  const feed = el("div", { id: "feed" });
+  const summary = el("details", { class: "card" }, [el("summary", { text: `Задача ${taskId}: ${view.task.goal}` }),
+    el("pre", { text: `статус: ${view.task.status}\nтокены: ${view.task.tokens_used}\nитог: ${view.task.result || view.task.error || "—"}` })]);
+  show(taskPicker, summary, chips, search, feed);
+  drawFeed();
+}
+
+function eventVisible(event) {
+  const meta = state.eventTypes[event.type] || { group: "state" };
+  if (state.filter !== "all" && meta.group !== state.filter) return false;
+  if (state.search && !JSON.stringify(event.data).toLowerCase().includes(state.search.toLowerCase())) return false;
+  return true;
+}
+
+function drawFeed() {
+  const feed = document.getElementById("feed");
+  if (!feed) return;
+  const nodes = [];
+  let currentGroup = undefined;
+  for (const event of state.events.filter(eventVisible)) {
+    if (event.step_id !== currentGroup) {
+      currentGroup = event.step_id;
+      const step = state.steps[event.step_id];
+      nodes.push(el("div", { class: "group-title", text: step ? `Шаг ${step.n}. ${step.title}` : "Задача" }));
+    }
+    nodes.push(eventRow(event));
+  }
+  feed.replaceChildren(...nodes);
+}
+
+function eventSummary(event) {
+  const data = event.data;
+  switch (event.type) {
+    case "status": return `${data.old} → ${data.new}: ${data.reason}`;
+    case "llm_request": return `${data.purpose}, попытка ${data.attempt}, ${(data.layers || []).reduce((sum, layer) => sum + layer.tokens, 0)} ток.`;
+    case "llm_response": return `${data.input_tokens}+${data.output_tokens} ток.: ${String(data.text).slice(0, 80)}`;
+    case "step_started": return data.tool ? `${data.tool} ${JSON.stringify(data.args).slice(0, 80)}` : data.kind;
+    case "step_finished": return data.outcome || data.waiting || "";
+    case "step_failed": return data.error;
+    case "plan_created": return `версия ${data.version}: ${data.reason}`;
+    default: return JSON.stringify(data).slice(0, 100);
+  }
+}
+
+function eventRow(event) {
+  let meta = state.eventTypes[event.type] || { sign: "◆", color: "gray" };
+  if (event.type.startsWith("step_") && event.data.kind && event.data.kind !== "tool") {
+    meta = { ...meta, sign: "◆ шаг", color: "gray" };
+  }
+  const body = el("div", { class: "body" }, el("span", { class: "muted", text: "загрузка…" }));
+  const time = event.ts.slice(11, 19);
+  const row = el("details", { class: "event", id: `event-${event.id}`, style: `border-left-color: var(--${meta.color})`,
+    ontoggle: async () => {
+      if (!row.open || row.dataset.loaded) return;
+      row.dataset.loaded = "1";
+      const full = await api("GET", `/events/${event.id}`);
+      body.replaceChildren(...eventDetails(full));
+    } }, [
+    el("summary", {}, [el("span", { class: "muted", text: `#${event.id} ${time} ` }), el("span", { class: "sign", text: meta.sign }),
+      el("b", { text: event.type }), el("span", { text: " " + eventSummary(event) })]),
+    body]);
+  return row;
+}
+
+function eventDetails(event) {
+  const data = event.data;
+  const link = el("a", { href: `#/chats/${state.chat.chat.id}`, text: `событие #${event.id}`, class: "muted" });
+  const json = JSON.stringify(data, null, 2);
+  if (event.type === "llm_request") return llmRequestDetails(data).concat([el("div", { class: "row" }, [copyButton(() => json), link])]);
+  if (event.type === "llm_response") {
+    let parsed = "";
+    try { parsed = JSON.stringify(JSON.parse(data.text.slice(data.text.indexOf("{"), data.text.lastIndexOf("}") + 1)), null, 2); }
+    catch (error) { parsed = `не разобран: ${error.message}`; }
+    const request = el("a", { href: "#", text: `запрос #${event.call_id}`, onclick: (e) => { e.preventDefault(); openEvent(event.call_id); } });
+    return [el("div", { class: "muted", text: `модель ${data.model}, ${data.input_tokens}+${data.output_tokens} ток.` }),
+            el("pre", { text: data.text }), el("div", { class: "muted", text: "Разобранный JSON" }), el("pre", { text: parsed }),
+            el("div", { class: "row" }, [request, copyButton(() => data.text)])];
+  }
+  return [el("pre", { text: json }), el("div", { class: "row" }, [copyButton(() => json), link])];
+}
+
+function llmRequestDetails(data) {
+  const layers = data.layers || [];
+  const total = layers.reduce((sum, layer) => sum + layer.tokens, 0) || 1;
+  const bar = el("div", { class: "bar" }, layers.map((layer, index) =>
+    el("span", { title: `${layer.name}: ${layer.tokens}`, style: `width:${100 * layer.tokens / total}%;background:${COLORS[index % COLORS.length]}` })));
+  const legend = layers.map((layer, index) => el("div", { class: "muted" }, [
+    el("span", { style: `color:${COLORS[index % COLORS.length]}`, text: "■ " }),
+    `${layer.name}: ${layer.tokens} ток.`,
+    ...layer.items.map((item) => el("div", { text: `   ${item.id} — ${item.tokens} ток., ${item.status}, выбрал: ${item.chosen_by}` }))]));
+  const sent = (data.messages || []).map((message) => el("div", {}, [el("b", { text: message.role }), el("pre", { text: message.content })]));
+  const tabs = { "Собрано": [bar, ...legend], "Отправлено": sent, "Сырой JSON": [el("pre", { text: JSON.stringify(data.request, null, 2) })] };
+  const holder = el("div");
+  const buttons = el("div", { class: "chips" });
+  const select = (name) => {
+    holder.replaceChildren(...tabs[name]);
+    [...buttons.children].forEach((button) => button.classList.toggle("on", button.textContent === name));
+  };
+  Object.keys(tabs).forEach((name) => buttons.append(el("button", { text: name, onclick: () => select(name) })));
+  select("Собрано");
+  return [buttons, holder];
+}
+
+function openEvent(eventId) {
+  const node = document.getElementById(`event-${eventId}`);
+  if (node) { node.open = true; node.scrollIntoView({ behavior: "smooth" }); }
+}
+
+// ---------- живые обновления ----------
+function openStream(taskId, chatId) {
+  closeStream();
+  const after = state.lastSeen[taskId] || 0;
+  const stream = new EventSource(`/tasks/${taskId}/stream?after=${after}`);
+  state.stream = stream;
+  const onEvent = (message) => {
+    const event = JSON.parse(message.data);
+    state.lastSeen[taskId] = Math.max(state.lastSeen[taskId] || 0, event.id);
+    if (state.mode === "debug" && state.debugTask === taskId) {
+      if (!state.events.some((known) => known.id === event.id)) {
+        state.events.push(event);
+        const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+        drawFeed();
+        if (nearBottom) window.scrollTo(0, document.body.scrollHeight);
+      }
+    } else {
+      clearTimeout(state.refreshTimer);
+      state.refreshTimer = setTimeout(() => renderChat(chatId), 400);
+    }
+  };
+  Object.keys(state.eventTypes).length
+    ? Object.keys(state.eventTypes).forEach((type) => stream.addEventListener(type, onEvent))
+    : api("GET", "/meta/event-types").then((types) => {
+        state.eventTypes = types;
+        Object.keys(types).forEach((type) => stream.addEventListener(type, onEvent));
+      });
+  stream.addEventListener("end", () => {
+    closeStream();
+    if (state.mode === "chat") renderChat(chatId);
+  });
+}
+
+// ---------- маршрутизация ----------
+async function route() {
+  closeStream();
+  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  try {
+    if (parts[0] === "login") renderLogin();
+    else if (parts[0] === "projects" && parts[1]) await renderProject(parts[1]);
+    else if (parts[0] === "chats" && parts[1]) { state.debugTask = null; state.events = []; await renderChat(parts[1]); }
+    else await renderProjects();
+  } catch (error) {
+    if (location.hash !== "#/login") showError(error);
+  }
+}
+
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
