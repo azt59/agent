@@ -18,6 +18,41 @@ curl -fsSL https://raw.githubusercontent.com/azt59/agent/main/install.sh | bash
 | `agent.sh logs` | хвост лога `~/.agent/agent.log` |
 | `agent.sh update` | `git pull` и перезапуск, миграции базы применяются сами |
 | `agent.sh token <имя>` | новый токен доступа |
+| `agent.sh install-service` / `remove-service` | служба systemd на сервере (см. ниже) |
+
+## Сервер Ubuntu (24.04 и новее)
+
+Нужен Python 3.11+: на Ubuntu 24.04 он стоит из коробки, на 22.04 его придётся поставить отдельно. Ставьте агента под обычным пользователем, не root: инструмент `run_shell` выполняет команды от имени этого пользователя.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/azt59/agent/main/install.sh | bash
+~/agent/agent.sh install-service
+~/agent/agent.sh status
+```
+
+`install-service` создаёт службу systemd `agent`: она запускается при загрузке сервера и перезапускается при падении. После этого `agent.sh start|stop|restart|status` управляют службой, а `agent.sh logs` показывает лог `~/.agent/agent.log`. Убрать службу можно командой `agent.sh remove-service`.
+
+Сервер слушает только `127.0.0.1:8080`, из интернета его не видно. С телефона страницу открывают одним из двух способов. Порт 8080 в интернет не открывайте: тогда агента защищает только токен.
+
+**Способ 1. SSH-туннель из Termux.** На сервере ничего не меняется. На телефоне:
+
+```sh
+pkg install openssh
+ssh -N -L 8080:127.0.0.1:8080 пользователь@адрес-сервера
+```
+
+Пока команда работает, страница открывается в браузере телефона по адресу http://127.0.0.1:8080.
+
+**Способ 2. Tailscale (частная сеть).** Работает без Termux и без открытых портов. Поставьте Tailscale на сервер и приложение Tailscale на телефон под одним аккаунтом:
+
+```sh
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+echo "AGENT_HOST=$(tailscale ip -4)" >> ~/.agent/env
+~/agent/agent.sh restart
+```
+
+Страница: `http://<адрес из tailscale ip -4>:8080`. Агент слушает только адрес в сети Tailscale, а трафик шифруется самим Tailscale.
 
 ## Настройки (`~/.agent/env`)
 

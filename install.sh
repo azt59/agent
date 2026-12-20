@@ -10,9 +10,14 @@ CODE_DIR="$HOME/agent"
 DATA_DIR="$HOME/.agent"
 ENV_FILE="$DATA_DIR/env"
 
-ask() {  # ask <вопрос> <по умолчанию>: читает с терминала, даже когда скрипт пришёл через pipe
+ask() {  # ask <вопрос> <по умолчанию>: вопрос и ответ идут через терминал,
+         # даже когда скрипт пришёл через pipe; без терминала берётся умолчание
   local answer=""
-  { read -r -p "$1 [$2]: " answer < /dev/tty; } 2>/dev/null || true
+  if { exec 3<>/dev/tty; } 2>/dev/null; then
+    printf '%s [%s]: ' "$1" "$2" >&3
+    read -r answer <&3 || true
+    exec 3>&-
+  fi
   echo "${answer:-$2}"
 }
 
@@ -42,12 +47,19 @@ if [ ! -f "$ENV_FILE" ]; then
   base_url=$(ask "Адрес OpenAI-совместимого API" "https://api.openai.com/v1")
   model=$(ask "Модель" "gpt-4.1-mini")
   api_key=$(ask "Ключ API (можно вписать позже в $ENV_FILE)" "")
+  host="127.0.0.1"
+  if [ ! -d "$HOME/.termux" ]; then
+    echo "Адрес, на котором слушает агент: 127.0.0.1 — только этот компьютер,"
+    echo "IP сервера в локальной сети (например 192.168.1.2) — страница откроется с телефона по Wi-Fi."
+    host=$(ask "Адрес" "127.0.0.1")
+  fi
   umask 077
   cat > "$ENV_FILE" <<ENV
 AGENT_DATA_DIR=$DATA_DIR
 LLM_BASE_URL=$base_url
 LLM_MODEL=$model
 LLM_API_KEY=$api_key
+AGENT_HOST=$host
 ENV
 fi
 chmod 600 "$ENV_FILE"
@@ -76,12 +88,12 @@ if [ -d "$HOME/.termux" ]; then
   - по желанию Termux:API и pkg install termux-api — для уведомлений.
 TEXT
 else
+  host=$(grep '^AGENT_HOST=' "$ENV_FILE" | cut -d= -f2)
   cat <<TEXT
 
-Готово. Запуск службой systemd (с автозапуском после перезагрузки):
-  ~/agent/agent.sh install-service
-Без systemd:  ~/agent/agent.sh start
-
-Сервер слушает только 127.0.0.1:8080. Как открыть страницу с телефона — README, раздел «Сервер Ubuntu».
+Готово. Запуск:   ~/agent/agent.sh start
+Страница:         http://${host:-127.0.0.1}:8080  (войти с токеном выше)
+Настройки:        $ENV_FILE  (после правки: ~/agent/agent.sh restart)
+Автозапуск после перезагрузки, если понадобится: ~/agent/agent.sh install-service
 TEXT
 fi

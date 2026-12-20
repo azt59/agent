@@ -75,7 +75,7 @@ install_service() {
   sudo tee "$SERVICE_FILE" > /dev/null <<UNIT
 [Unit]
 Description=Агент: легковесный ИИ-агент
-After=network-online.target
+After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
