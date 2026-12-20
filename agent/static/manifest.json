@@ -1,0 +1,9 @@
+{
+  "name": "Агент",
+  "short_name": "Агент",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": []
+}
