@@ -5,7 +5,7 @@
 # с файлом настроек, создаёт первый токен доступа, настраивает автозапуск.
 set -euo pipefail
 
-REPO="${AGENT_REPO:-https://github.com/azt59/agent.git}"
+REPO="${REPO_URL:-https://github.com/azt59/agent.git}"  # не AGENT_*: такие имена проверяет config.py
 CODE_DIR="$HOME/agent"
 DATA_DIR="$HOME/.agent"
 ENV_FILE="$DATA_DIR/env"
@@ -17,11 +17,20 @@ ask() {  # ask <вопрос> <по умолчанию>: читает с тер�
 }
 
 echo "1/5 Пакеты"
-if command -v pkg >/dev/null 2>&1; then
+if command -v pkg >/dev/null 2>&1; then                       # Termux
   command -v python >/dev/null 2>&1 || pkg install -y python
   command -v git >/dev/null 2>&1 || pkg install -y git
+elif command -v apt-get >/dev/null 2>&1; then                 # Ubuntu, Debian
+  if ! command -v python3 >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 \
+     || ! command -v curl >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get install -y python3 git curl
+  fi
 fi
-python3 -c 'import sys; assert sys.version_info >= (3, 11), "нужен Python 3.11+"'
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  echo "Нужен Python 3.11 или новее, а установлен $(python3 --version 2>&1)."
+  echo "На Ubuntu это версия 24.04 и новее; на 22.04: sudo apt install python3.11 и ссылка python3 на неё."
+  exit 1
+fi
 
 echo "2/5 Код в $CODE_DIR"
 if [ -d "$CODE_DIR/.git" ]; then git -C "$CODE_DIR" pull --ff-only; else git clone "$REPO" "$CODE_DIR"; fi
@@ -55,7 +64,8 @@ if [ -d "$HOME/.termux" ]; then
 fi
 chmod +x "$CODE_DIR/agent.sh"
 
-cat <<TEXT
+if [ -d "$HOME/.termux" ]; then
+  cat <<TEXT
 
 Готово. Запуск:   ~/agent/agent.sh start
 Страница:         http://127.0.0.1:8080  (войти с токеном выше)
@@ -65,3 +75,13 @@ cat <<TEXT
   - установите приложение Termux:Boot и откройте его один раз (автозапуск после перезагрузки);
   - по желанию Termux:API и pkg install termux-api — для уведомлений.
 TEXT
+else
+  cat <<TEXT
+
+Готово. Запуск службой systemd (с автозапуском после перезагрузки):
+  ~/agent/agent.sh install-service
+Без systemd:  ~/agent/agent.sh start
+
+Сервер слушает только 127.0.0.1:8080. Как открыть страницу с телефона — README, раздел «Сервер Ubuntu».
+TEXT
+fi
