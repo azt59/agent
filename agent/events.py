@@ -15,7 +15,6 @@ log = logging.getLogger("agent")
 
 class EventType(StrEnum):
     TASK_CREATED = "task_created"
-    STATUS = "status"
     PLAN_CREATED = "plan_created"
     LLM_REQUEST = "llm_request"
     LLM_RESPONSE = "llm_response"
@@ -23,9 +22,6 @@ class EventType(StrEnum):
     STEP_STARTED = "step_started"
     STEP_FINISHED = "step_finished"
     STEP_FAILED = "step_failed"
-    STEP_SKIPPED = "step_skipped"
-    STEP_INTERRUPTED = "step_interrupted"
-    STEP_WAITING = "step_waiting"
     STEP_RESET = "step_reset"
     CONTROL_APPLIED = "control_applied"
     CONTROL_REJECTED = "control_rejected"
@@ -33,6 +29,9 @@ class EventType(StrEnum):
     USER_MESSAGE = "user_message"
     USER_REPLIED = "user_replied"
     TASK_FINISHED = "task_finished"
+    TASK_PAUSED = "task_paused"
+    TASK_RESUMED = "task_resumed"
+    TASK_RECOVERED = "task_recovered"
     ERROR = "error"
     PROJECT_CHANGED = "project_changed"
     CHAT_CHANGED = "chat_changed"
@@ -53,7 +52,6 @@ class EventMeta:
 # Один источник правды для бекенда и страницы (GET /meta/event-types).
 EVENT_META: dict[EventType, EventMeta] = {
     EventType.TASK_CREATED: EventMeta("◆", "gray", "state"),
-    EventType.STATUS: EventMeta("◆", "gray", "state"),
     EventType.PLAN_CREATED: EventMeta("◆", "gray", "state"),
     EventType.LLM_REQUEST: EventMeta("→ LLM", "blue", "llm"),
     EventType.LLM_RESPONSE: EventMeta("← LLM", "violet", "llm"),
@@ -61,9 +59,6 @@ EVENT_META: dict[EventType, EventMeta] = {
     EventType.STEP_STARTED: EventMeta("→ инструмент", "green", "tools"),
     EventType.STEP_FINISHED: EventMeta("← инструмент", "teal", "tools"),
     EventType.STEP_FAILED: EventMeta("!", "red", "errors"),
-    EventType.STEP_SKIPPED: EventMeta("◆", "gray", "state"),
-    EventType.STEP_INTERRUPTED: EventMeta("!", "red", "errors"),
-    EventType.STEP_WAITING: EventMeta("◆", "amber", "state"),
     EventType.STEP_RESET: EventMeta("◆", "gray", "state"),
     EventType.CONTROL_APPLIED: EventMeta("◆", "gray", "state"),
     EventType.CONTROL_REJECTED: EventMeta("!", "red", "errors"),
@@ -71,6 +66,9 @@ EVENT_META: dict[EventType, EventMeta] = {
     EventType.USER_MESSAGE: EventMeta("← пользователь", "amber", "state"),
     EventType.USER_REPLIED: EventMeta("← пользователь", "amber", "state"),
     EventType.TASK_FINISHED: EventMeta("◆", "gray", "state"),
+    EventType.TASK_PAUSED: EventMeta("◆", "amber", "state"),
+    EventType.TASK_RESUMED: EventMeta("← пользователь", "amber", "state"),
+    EventType.TASK_RECOVERED: EventMeta("!", "red", "errors"),
     EventType.ERROR: EventMeta("!", "red", "errors"),
     EventType.PROJECT_CHANGED: EventMeta("◆", "gray", "state"),
     EventType.CHAT_CHANGED: EventMeta("◆", "gray", "state"),

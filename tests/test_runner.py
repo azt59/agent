@@ -317,7 +317,7 @@ class RecoveryTest(AgentTestCase):
         task = self.new_task()
         run = self.make_run([plan(step(1, "llm", instruction="а"), finish_step(2))])
         task = db.get_task(self.store, task.id)
-        task = transition_task(self.store, task, "planning", "тест")
+        task = transition_task(self.store, task, "planning", None, {})
         task = make_plan(run, task)
         first = self.steps(task.id)[0]
         transition_step(self.store, first, "running", EventType.STEP_STARTED, {}, {"attempts": 1})
@@ -327,7 +327,7 @@ class RecoveryTest(AgentTestCase):
 
     def test_interrupted_shell_step_asks_user(self) -> None:
         run = self.make_run([plan(step(1, "tool", tool="run_shell", args={"command": "ls"}))])
-        task = transition_task(self.store, self.new_task(), "planning", "тест")
+        task = transition_task(self.store, self.new_task(), "planning", None, {})
         task = make_plan(run, task)
         first = self.steps(task.id)[0]
         transition_step(self.store, first, "running", EventType.STEP_STARTED, {}, {"attempts": 1})

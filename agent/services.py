@@ -216,8 +216,9 @@ def reply_task(store: Database, wake: Wake, task_id: int, text: str, approve: bo
     with store.transaction():
         if kind == "approval" and approve:
             db.update_step(store, pending["step_id"], approved=True)
-        log_event(store, task.id, EventType.USER_REPLIED, reply, pending.get("step_id"))
-        task = transition_task(store, task, "queued", "пользователь ответил", changes)
+        task = transition_task(
+            store, task, "queued", EventType.USER_REPLIED, reply, changes, pending.get("step_id")
+        )
     wake(task.id)
     return task
 
@@ -243,7 +244,7 @@ def resume_task(store: Database, wake: Wake, task_id: int) -> Task:
     task = db.get_task(store, task_id)
     if task.status != "paused":
         return db.update_task(store, task.id, pause_requested=False)
-    task = transition_task(store, task, "queued", "продолжить по запросу")
+    task = transition_task(store, task, "queued", EventType.TASK_RESUMED, {})
     wake(task.id)
     return task
 
@@ -265,7 +266,9 @@ def retry_step(store: Database, wake: Wake, task_id: int, n: int) -> Task:
             {"by": "user"},
             {"attempts": 0, "error": ""},
         )
-        task = transition_task(store, task, "queued", f"перезапуск шага {n}", {"error": ""})
+        task = transition_task(
+            store, task, "queued", None, {}, {"error": ""}
+        )  # видно по step_reset
     wake(task.id)
     return task
 

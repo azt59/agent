@@ -4,7 +4,7 @@ from dataclasses import asdict
 
 from agent import db
 from agent.db import Database
-from agent.events import EventType, log_event
+from agent.events import EventType
 from agent.models import Message, Step, Task
 from agent.protocol import PlannedStep
 from agent.states import transition_task
@@ -13,10 +13,15 @@ from agent.util import now
 
 def wait_for_user(store: Database, task: Task, pending: dict) -> Task:
     """Переводит задачу в waiting_user. pending — что именно она ждёт."""
-    with store.transaction():
-        task = transition_task(store, task, "waiting_user", pending["text"], {"pending": pending})
-        log_event(store, task.id, EventType.WAITING_USER, pending, pending.get("step_id"))
-    return task
+    return transition_task(
+        store,
+        task,
+        "waiting_user",
+        EventType.WAITING_USER,
+        pending,
+        {"pending": pending},
+        pending.get("step_id"),
+    )
 
 
 def finish_task(store: Database, task: Task, status: str, text: str) -> Task:
@@ -24,7 +29,14 @@ def finish_task(store: Database, task: Task, status: str, text: str) -> Task:
     changes = {"result": text} if status == "done" else {"error": text}
     changes.update(pending={}, cancel_requested=False, pause_requested=False)
     with store.transaction():
-        task = transition_task(store, task, status, text[:200], changes)
+        task = transition_task(
+            store,
+            task,
+            status,
+            EventType.TASK_FINISHED,
+            {"text": text, "tokens_used": task.tokens_used},
+            changes,
+        )
         if task.chat_id is not None:
             reply = text if status == "done" else _failure_text(status, text)
             db.create_message(
@@ -38,12 +50,6 @@ def finish_task(store: Database, task: Task, status: str, text: str) -> Task:
                     created_at=now(),
                 ),
             )
-        log_event(
-            store,
-            task.id,
-            EventType.TASK_FINISHED,
-            {"status": status, "text": text, "tokens_used": task.tokens_used},
-        )
     return task
 
 

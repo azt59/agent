@@ -117,9 +117,8 @@ def _dispatch(store: Database, task: Task, control: Control) -> Task:
     if control.action == "skip_steps":
         return skip_steps(store, task, control)
     if control.action == "replan":
-        return transition_task(
-            store, task, "planning", control.reason, {"replan_reason": control.reason}
-        )
+        # Причину видно в control_applied и в следующем plan_created.
+        return transition_task(store, task, "planning", None, {}, {"replan_reason": control.reason})
     if control.action == "ask_user":
         return wait_for_user(
             store, task, {"kind": "question", "text": control.question, "step_id": None}
@@ -162,9 +161,7 @@ def skip_steps(store: Database, task: Task, control: Control) -> Task:
     with store.transaction():
         for n in control.skip:
             target = db.get_step_by_number(store, task.id, n)
-            transition_step(
-                store, target, "skipped", EventType.STEP_SKIPPED, {"reason": control.reason}
-            )
+            transition_step(store, target, "skipped", None, {})  # список — в plan_created
         task = db.update_task(store, task.id, plan_version=version)
         log_event(
             store,

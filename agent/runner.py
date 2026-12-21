@@ -37,7 +37,7 @@ def run_task(run: RunContext, task_id: int) -> Task:
     task = db.get_task(run.store, task_id)
     if task.status == "queued":
         next_status = "running" if task.plan_version > 0 else "planning"
-        task = transition_task(run.store, task, next_status, "задачу взял воркер")
+        task = transition_task(run.store, task, next_status, None, {})
     while task.status in ("planning", "running"):
         task = advance(run, db.get_task(run.store, task.id))
     return task
@@ -57,7 +57,12 @@ def advance(run: RunContext, task: Task) -> Task:
         return make_plan(run, task)
     if task.pause_requested:
         return transition_task(
-            run.store, task, "paused", "пауза по запросу", {"pause_requested": False}
+            run.store,
+            task,
+            "paused",
+            EventType.TASK_PAUSED,
+            {"reason": "пауза по запросу"},
+            {"pause_requested": False},
         )
     step = next_pending_step(run, task)
     if step is None:
@@ -115,10 +120,10 @@ def make_plan(run: RunContext, task: Task) -> Task:
         return finish_task(run.store, task, "failed", f"не удалось составить план: {error}")
     version = task.plan_version + 1
     with run.store.transaction():
-        for old in db.list_steps(run.store, task.id, ("pending",)):
-            transition_step(
-                run.store, old, "skipped", EventType.STEP_SKIPPED, {"reason": "перепланирование"}
-            )
+        # Отброшенные шаги перечислены в plan_created, отдельные записи не нужны.
+        skipped = db.list_steps(run.store, task.id, ("pending",))
+        for old in skipped:
+            transition_step(run.store, old, "skipped", None, {})
         create_steps(run.store, task, plan.steps, version, [float(s.n) for s in plan.steps])
         task = db.update_task(
             run.store,
@@ -127,18 +132,14 @@ def make_plan(run: RunContext, task: Task) -> Task:
             replans=task.replans + int(is_replan),
             replan_reason="",
         )
-        log_event(
-            run.store,
-            task.id,
-            EventType.PLAN_CREATED,
-            {
-                "version": version,
-                "thoughts": plan.thoughts,
-                "reason": request.error or "первый план",
-                "steps": planned_to_dict(plan.steps),
-            },
-        )
-        task = transition_task(run.store, task, "running", f"план версии {version} готов")
+        plan_data = {
+            "version": version,
+            "thoughts": plan.thoughts,
+            "reason": request.error or "первый план",
+            "skipped": [old.n for old in skipped],
+            "steps": planned_to_dict(plan.steps),
+        }
+        task = transition_task(run.store, task, "running", EventType.PLAN_CREATED, plan_data)
     return task
 
 
@@ -173,15 +174,8 @@ def execute_step(run: RunContext, task: Task, step: Step, settings: TaskSettings
     except STEP_ERRORS as error:
         return handle_step_failure(run, task, step, error, settings, started.id)
     if result.wait is not None:
-        transition_step(
-            run.store,
-            step,
-            "pending",
-            EventType.STEP_WAITING,
-            {"waiting": result.wait["kind"]},
-            {"attempts": step.attempts - 1},
-            call_id=started.id,
-        )
+        # Шаг снова ждёт своей очереди; что именно он ждёт — в событии waiting_user.
+        transition_step(run.store, step, "pending", None, {}, {"attempts": step.attempts - 1})
         return wait_for_user(run.store, db.get_task(run.store, task.id), result.wait)
     elapsed_ms = int((time.monotonic() - began) * 1000)
     return complete_step(run, task, step, result, settings, started.id, elapsed_ms)
@@ -224,7 +218,9 @@ def complete_step(
     if result.control is not None:
         task = apply_control(run.store, task, step, result.control, settings)
     if settings.step_mode and task.status == "running":
-        task = transition_task(run.store, task, "paused", "пошаговый режим")
+        task = transition_task(
+            run.store, task, "paused", EventType.TASK_PAUSED, {"reason": "пошаговый режим"}
+        )
     return task
 
 
@@ -274,7 +270,8 @@ def handle_step_failure(
             run.store, task, "failed", f"шаг {step.n} «{step.title}» не удался: {error}"
         )
     reason = f"шаг {step.n} «{step.title}» не удался: {error}"
-    return transition_task(run.store, task, "planning", reason, {"replan_reason": reason})
+    # Ошибка уже записана в step_failed, причина попадёт в plan_created.
+    return transition_task(run.store, task, "planning", None, {}, {"replan_reason": reason})
 
 
 def is_retryable(step: Step, error: Exception) -> bool:

@@ -103,6 +103,7 @@ def recover_interrupted(run: RunContext) -> list[int]:
     for task in db.list_tasks(run.store, statuses=("planning", "running")):
         tools = task_tools(task)
         needs_question = None
+        interrupted: list[int] = []
         for step in db.list_steps(run.store, task.id, ("running",)):
             tool = tools.get(step.tool)
             safe = step.kind != "tool" or (tool is not None and tool.idempotent)
@@ -110,13 +111,20 @@ def recover_interrupted(run: RunContext) -> list[int]:
                 run.store,
                 step,
                 "pending",
-                EventType.STEP_INTERRUPTED,
-                {"retry": safe},
+                None,
+                {},
                 {"approved": False, "attempts": step.attempts - 1},
             )
+            interrupted.append(step.n)
             if not safe:
                 needs_question = step
         task = db.get_task(run.store, task.id)
+        log_event(
+            run.store,
+            task.id,
+            EventType.TASK_RECOVERED,
+            {"interrupted_steps": interrupted, "was": task.status},
+        )
         if needs_question is not None:
             text = (
                 f"Шаг {needs_question.n} «{needs_question.title}» прерван перезапуском. "
@@ -126,6 +134,6 @@ def recover_interrupted(run: RunContext) -> list[int]:
                 run.store, task, {"kind": "approval", "text": text, "step_id": needs_question.id}
             )
         else:
-            transition_task(run.store, task, "queued", "восстановление после перезапуска")
+            transition_task(run.store, task, "queued", None, {})  # видно по task_recovered
         recovered.append(task.id)
     return recovered

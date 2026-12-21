@@ -290,13 +290,15 @@ async function renderDebug(taskId) {
   const search = el("input", { placeholder: "поиск по тексту", value: state.search,
     oninput: (event) => { state.search = event.target.value; drawFeed(); } });
   const feed = el("div", { id: "feed" });
-  const summary = el("details", { class: "card" }, [el("summary", { text: `Задача ${taskId}: ${view.task.goal}` }),
+  const summary = el("details", { class: "card" }, [el("summary", {}, [statusBadge(view.task.status, "task-status"),
+      `Задача ${taskId}: ${view.task.goal}`]),
     el("pre", { text: `статус: ${view.task.status}\nтокены: ${view.task.tokens_used}\nитог: ${view.task.result || view.task.error || "—"}` })]);
   show(taskPicker, summary, chips, search, feed);
   drawFeed();
 }
 
 function eventVisible(event) {
+  if (LEGACY_TYPES.includes(event.type)) return false;
   const meta = state.eventTypes[event.type] || { group: "state" };
   if (state.filter !== "all" && meta.group !== state.filter) return false;
   if (state.search && !JSON.stringify(event.data).toLowerCase().includes(state.search.toLowerCase())) return false;
@@ -312,24 +314,65 @@ function drawFeed() {
     if (event.step_id !== currentGroup) {
       currentGroup = event.step_id;
       const step = state.steps[event.step_id];
-      nodes.push(el("div", { class: "group-title", text: step ? `Шаг ${step.n}. ${step.title}` : "Задача" }));
+      nodes.push(el("div", { class: "group-title" }, step
+        ? [statusBadge(step.status, `step-status-${step.id}`), `Шаг ${step.n}. ${step.title}`]
+        : "Задача"));
     }
     nodes.push(eventRow(event));
   }
   feed.replaceChildren(...nodes);
 }
 
+const PURPOSES = { plan: "составить план", replan: "переписать план", step: "выполнить шаг",
+                   finish: "итоговый ответ" };
+const LEGACY_TYPES = ["status", "step_waiting", "step_skipped", "step_interrupted"];
+
+// Строка события обычной фразой; тип события виден мелко рядом.
 function eventSummary(event) {
   const data = event.data;
+  const tokens = (data.layers || []).reduce((sum, layer) => sum + layer.tokens, 0);
   switch (event.type) {
-    case "status": return `${data.old} → ${data.new}: ${data.reason}`;
-    case "llm_request": return `${data.purpose}, попытка ${data.attempt}, ${(data.layers || []).reduce((sum, layer) => sum + layer.tokens, 0)} ток.`;
-    case "llm_response": return `${data.input_tokens}+${data.output_tokens} ток.: ${String(data.text).slice(0, 80)}`;
-    case "step_started": return data.tool ? `${data.tool} ${JSON.stringify(data.args).slice(0, 80)}` : data.kind;
-    case "step_finished": return data.outcome || data.waiting || "";
-    case "step_failed": return data.error;
-    case "plan_created": return `версия ${data.version}: ${data.reason}`;
+    case "task_created": return `Задача: ${data.goal}`;
+    case "user_message": return `Вы: ${data.text}`;
+    case "llm_request": return `Запрос к модели: ${PURPOSES[data.purpose] || data.purpose}, ${tokens} ток.` +
+                               (data.attempt > 1 ? `, попытка ${data.attempt}` : "");
+    case "llm_response": return `Ответ модели, ${data.input_tokens}+${data.output_tokens} ток.`;
+    case "llm_error": return `Ошибка модели: ${data.error}` + (data.retry_in ? `, повтор через ${data.retry_in} с` : "");
+    case "plan_created": return `План, версия ${data.version}, шагов: ${(data.steps || []).length}` +
+                                ((data.skipped || []).length ? `, отброшены шаги ${data.skipped.join(", ")}` : "") +
+                                (data.reason && data.reason !== "первый план" ? `. Причина: ${data.reason}` : "");
+    case "step_started": return data.tool ? `Вызов ${data.tool} ${JSON.stringify(data.args)}` : "Шаг начат";
+    case "step_finished": return data.outcome || "Шаг выполнен";
+    case "step_failed": return `Ошибка: ${data.error}` + (data.retry ? " — повторяю" : "");
+    case "step_reset": return "Вы перезапустили шаг";
+    case "control_applied": return `Модель изменила ход: ${data.action}. ${data.reason}`;
+    case "control_rejected": return `Отклонено действие модели ${data.action}: ${data.why}`;
+    case "waiting_user": return `Ждём вас: ${data.text}`;
+    case "user_replied": return `Вы ответили: ${data.answer}`;
+    case "task_paused": return `Пауза: ${data.reason}`;
+    case "task_resumed": return "Вы продолжили задачу";
+    case "task_recovered": return "Задача восстановлена после перезапуска сервера";
+    case "task_finished": return ({ done: "Готово: ", failed: "Не получилось: ", cancelled: "Отменено: " }[data.status] || "") + data.text;
+    case "error": return `Внутренняя ошибка: ${data.error}`;
     default: return JSON.stringify(data).slice(0, 100);
+  }
+}
+
+function statusBadge(status, id) {
+  return el("span", { class: "badge", id, text: STATUS_TEXT[status] || status });
+}
+
+// Событие несёт новый статус: меняем ярлычок на месте, а не добавляем строку.
+function applyStatus(event) {
+  const status = event.data.status;
+  if (!status) return;
+  if (event.step_id && event.data.n !== undefined) {
+    if (state.steps[event.step_id]) state.steps[event.step_id].status = status;
+    const badge = document.getElementById(`step-status-${event.step_id}`);
+    if (badge) badge.textContent = STATUS_TEXT[status] || status;
+  } else {
+    const badge = document.getElementById("task-status");
+    if (badge) badge.textContent = STATUS_TEXT[status] || status;
   }
 }
 
@@ -348,7 +391,7 @@ function eventRow(event) {
       body.replaceChildren(...eventDetails(full));
     } }, [
     el("summary", {}, [el("span", { class: "muted", text: `#${event.id} ${time} ` }), el("span", { class: "sign", text: meta.sign }),
-      el("b", { text: event.type }), el("span", { text: " " + eventSummary(event) })]),
+      el("span", { text: eventSummary(event) }), el("span", { class: "muted", text: `  ${event.type}` })]),
     body]);
   return row;
 }
@@ -409,6 +452,8 @@ function openStream(taskId, chatId) {
     if (state.mode === "debug" && state.debugTask === taskId) {
       if (!state.events.some((known) => known.id === event.id)) {
         state.events.push(event);
+        applyStatus(event);
+        if (event.type === "plan_created") { renderDebug(taskId); return; }  // появились новые шаги
         const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
         drawFeed();
         if (nearBottom) window.scrollTo(0, document.body.scrollHeight);
