@@ -27,7 +27,17 @@ class StatesTest(AgentTestCase):
 
     def test_simple_task_log_has_no_duplicates(self) -> None:
         task = self.run_with([plan(finish_step(1)), {"answer": "ок"}])
-        self.assertEqual(self.event_types(task.id), [
-            "task_created", "llm_request", "llm_response", "plan_created",
-            "step_started", "llm_request", "llm_response", "step_finished", "task_finished",
-        ])
+        self.assertEqual(
+            self.event_types(task.id),
+            [
+                "task_created",
+                "llm_request",
+                "llm_response",
+                "plan_created",
+                "step_started",
+                "llm_request",
+                "llm_response",
+                "step_finished",
+                "task_finished",
+            ],
+        )
